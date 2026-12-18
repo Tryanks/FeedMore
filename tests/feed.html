@@ -1,0 +1,106 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>FeedMore — browser tests</title>
+<style>
+  body { font: 15px/1.5 system-ui; margin: 1.5rem; }
+  form, aside, article { display: inline; }
+  #pager { position: fixed; top: 65vh; left: 2rem; }
+  #pager.below { top: 110vh; }
+  #pager button { padding: 0.5rem 2rem; }
+  #result { white-space: pre-line; }
+</style>
+<h1>FeedMore pagination tests</h1>
+<form class="ajax-pagination-form"><button class="ajax-pagination-btn color-bg-overlay">More</button></form>
+<main>
+  <article><form class="ajax-pagination-form"><button class="ajax-pagination-btn color-bg-overlay">More</button></form></article>
+  <aside><form class="ajax-pagination-form"><button class="ajax-pagination-btn color-bg-overlay">More</button></form></aside>
+  <button class="ajax-pagination-btn color-bg-overlay">More</button>
+  <form class="ajax-pagination-form">
+    <button class="ajax-pagination-btn">More</button>
+    <button class="ajax-pagination-btn color-bg-overlay" hidden>More</button>
+    <button class="ajax-pagination-btn color-bg-overlay">Read more</button>
+    <button class="ajax-pagination-btn color-bg-overlay">Show more</button>
+    <button class="ajax-pagination-btn color-bg-overlay" aria-label="Show more">More</button>
+  </form>
+  <form class="ajax-pagination-form" id="pager">
+    <button class="ajax-pagination-btn color-bg-overlay" type="submit"> <span>More</span> </button>
+  </form>
+</main>
+<p id="result">Running…</p>
+
+<script src="../content.js"></script>
+<script>
+  const result = document.querySelector("#result");
+  const form = document.querySelector("#pager");
+  const clicks = [];
+  document.addEventListener("click", event => {
+    event.preventDefault();
+    clicks.push(event.target.closest("button"));
+  }, true);
+  document.addEventListener("submit", event => event.preventDefault());
+
+  // Move only the fixture, then signal a scroll. Never scroll a real page.
+  const scrollEvent = () => window.dispatchEvent(new Event("scroll"));
+  const settle = () => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  let passed = 0;
+  function check(condition, message) {
+    if (!condition) throw new Error(message);
+    passed++;
+    result.textContent += "\n✓ " + message;
+  }
+
+  async function run() {
+    const startY = window.scrollY;
+    const first = form.querySelector("button");
+    const page = new URL("https://github.com/feed?filter=all");
+    watchFeed(page);
+    await settle();
+    check(clicks.length === 0, "No click on page load");
+
+    form.classList.add("below");
+    await settle();
+    scrollEvent();
+    await settle();
+    check(clicks.length === 0, "Offscreen pager and visible lookalikes are ignored");
+
+    first.disabled = true;
+    form.classList.remove("below");
+    scrollEvent();
+    await settle();
+    check(clicks.length === 0, "Disabled button is ignored");
+    first.setAttribute("aria-disabled", "true");
+    first.disabled = false;
+    await settle();
+    check(clicks.length === 0, "ARIA-disabled button is ignored");
+    form.setAttribute("aria-busy", "true");
+    first.removeAttribute("aria-disabled");
+    await settle();
+    check(clicks.length === 0, "Busy form is ignored");
+    form.removeAttribute("aria-busy");
+    await settle();
+    check(clicks.length === 1 && clicks[0] === first, "Only the exact main pager is clicked when ready");
+
+    const second = first.cloneNode(true);
+    first.replaceWith(second);
+    await settle();
+    for (let i = 0; i < 20; i++) scrollEvent();
+    await wait(1650);
+    scrollEvent();
+    check(clicks.length === 1, "Visible replacement stays locked even after the cooldown");
+
+    form.classList.add("below");
+    await settle();
+    form.classList.remove("below");
+    await settle();
+    check(clicks.length === 1, "A layout change alone does not click");
+    scrollEvent();
+    await settle();
+    check(clicks.length === 2 && clicks[1] === second, "Next visit clicks the replacement once");
+    check(window.scrollY === startY, "Page scroll position did not change");
+    result.textContent = passed + " passed" + result.textContent.slice("Running…".length);
+  }
+
+  run().catch(error => { result.textContent += "\nFAILED: " + error.message; });
+</script>
